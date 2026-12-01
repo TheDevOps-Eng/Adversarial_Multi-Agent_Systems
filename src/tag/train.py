@@ -62,7 +62,7 @@ def train(args):
     )
 
     observation_shape = (
-        3,
+        4,
         2 * args.radius + 1,
         2 * args.radius + 1
     )
