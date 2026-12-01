@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from tag.arena import MOVES, OPPONENTS, STAY, WALLS
+from tag.arena import MOVES, OPPONENTS, STAY, VISITS, WALLS
 
 type Strategy = Callable[[np.ndarray, np.random.Generator], int]
 
@@ -31,11 +31,15 @@ def nearest_distance(cell: np.ndarray, others: np.ndarray) -> int:
 
 
 def random_strategy(obs: np.ndarray, rng: np.random.Generator) -> int:
-    """Choose one legal action at random, including staying in place."""
+    """Choose one legal action at random, including staying."""
     return int(rng.choice(legal_actions(obs)))
 
 
-def greedy(obs: np.ndarray, rng: np.random.Generator, sign: int) -> int:
+def greedy(
+    obs: np.ndarray,
+    rng: np.random.Generator,
+    sign: int,
+) -> int:
     opponents = np.argwhere(obs[OPPONENTS])
 
     if len(opponents) == 0:
@@ -44,110 +48,109 @@ def greedy(obs: np.ndarray, rng: np.random.Generator, sign: int) -> int:
     actions = legal_actions(obs)
 
     scores = [
-        sign * nearest_distance(center(obs) + MOVES[action], opponents)
+        sign * nearest_distance(
+            center(obs) + MOVES[action],
+            opponents,
+        )
         for action in actions
     ]
 
-    best = [
+    best_score = max(scores)
+
+    best_actions = [
         action
         for action, score in zip(actions, scores)
-        if score == max(scores)
+        if score == best_score
     ]
 
-    return int(rng.choice(best))
+    return int(rng.choice(best_actions))
 
 
-def greedy_pursuer(obs: np.ndarray, rng: np.random.Generator) -> int:
+def greedy_pursuer(
+    obs: np.ndarray,
+    rng: np.random.Generator,
+) -> int:
     return greedy(obs, rng, -1)
 
 
-def greedy_evader(obs: np.ndarray, rng: np.random.Generator) -> int:
+def greedy_evader(
+    obs: np.ndarray,
+    rng: np.random.Generator,
+) -> int:
     return greedy(obs, rng, 1)
 
 
-class CountBasedEvader:
+def count_based_evader(
+    obs: np.ndarray,
+    rng: np.random.Generator,
+    beta: float = 2.0,
+) -> int:
     """
-    Count-Based Exploration strategy.
+    Count-Based Exploration strategy for the evader.
 
-    The strategy prefers cells that:
-    1. Are farther away from visible pursuers.
-    2. Have been visited fewer times.
+    It combines distance from pursuers with an intrinsic
+    exploration bonus based on the number of visits to a cell.
 
-    Visit counts use actual world coordinates and are updated
-    by the game loop after the arena completes each movement.
+    Bonus(s) = beta / sqrt(N(s) + 1)
     """
 
-    def __init__(self, beta: float = 2.0):
-        if beta < 0:
-            raise ValueError("beta must be non-negative")
+    if beta < 0:
+        raise ValueError("beta must be non-negative")
 
-        self.beta = beta
-        self.visit_counts: dict[tuple[int, int], int] = {}
+    actions = legal_actions(obs)
 
-    def reset(self) -> None:
-        """Clear visit history at the beginning of an episode."""
-        self.visit_counts.clear()
+    if not actions:
+        return STAY
 
-    def record_visit(self, position: np.ndarray) -> None:
-        """Record the actual position occupied by the evader."""
-        cell = (int(position[0]), int(position[1]))
-        self.visit_counts[cell] = self.visit_counts.get(cell, 0) + 1
+    opponents = np.argwhere(obs[OPPONENTS])
+    middle = obs.shape[1] // 2
 
-    def choose_action(
-        self,
-        obs: np.ndarray,
-        rng: np.random.Generator,
-        current_position: np.ndarray,
-    ) -> int:
-        """Choose a legal action using distance and exploration bonus."""
-        actions = legal_actions(obs)
+    scores = []
 
-        if not actions:
-            return STAY
+    for action in actions:
+        move = MOVES[action]
 
-        opponents = np.argwhere(obs[OPPONENTS])
-        local_center = center(obs)
+        # Candidate cell in the local observation.
+        row = middle + int(move[0])
+        col = middle + int(move[1])
 
-        scored_actions = []
+        # Actual recorded visits to the candidate cell.
+        visits = int(obs[VISITS, row, col])
 
-        for action in actions:
-            move = MOVES[action]
+        # Intrinsic exploration reward.
+        exploration_bonus = beta / np.sqrt(visits + 1)
 
-            # Candidate position in the global arena.
-            next_position = current_position + move
-            cell = (int(next_position[0]), int(next_position[1]))
+        # Distance from the nearest pursuer.
+        if len(opponents) > 0:
+            distance = nearest_distance(
+                np.array([row, col]),
+                opponents,
+            )
+        else:
+            distance = 0
 
-            # Number of previous visits to this candidate cell.
-            visits = self.visit_counts.get(cell, 0)
+        # The evader prefers safety and exploration.
+        score = distance + exploration_bonus
 
-            # Intrinsic count-based exploration bonus.
-            bonus = self.beta / np.sqrt(visits + 1)
+        scores.append((action, score))
 
-            # Distance from the nearest visible pursuer.
-            if len(opponents) > 0:
-                local_next_position = local_center + move
-                distance = nearest_distance(local_next_position, opponents)
-            else:
-                distance = 0
+    best_score = max(score for _, score in scores)
 
-            # Evader maximises distance and exploration bonus.
-            score = distance + bonus
+    best_actions = [
+        action
+        for action, score in scores
+        if np.isclose(score, best_score)
+    ]
 
-            scored_actions.append((action, score))
-
-        best_score = max(score for _, score in scored_actions)
-
-        best_actions = [
-            action
-            for action, score in scored_actions
-            if np.isclose(score, best_score)
-        ]
-
-        return int(rng.choice(best_actions))
+    return int(rng.choice(best_actions))
 
 
-def astar_pursuer(obs: np.ndarray, rng: np.random.Generator) -> int:
-    """Find a shortest route within the view to a cell next to a visible evader."""
+def astar_pursuer(
+    obs: np.ndarray,
+    rng: np.random.Generator,
+) -> int:
+    """Find a shortest route to a cell next to a visible evader."""
+
     evaders = np.argwhere(obs[OPPONENTS])
 
     if len(evaders) == 0:
@@ -156,8 +159,10 @@ def astar_pursuer(obs: np.ndarray, rng: np.random.Generator) -> int:
     start = tuple(center(obs))
 
     def heuristic(cell):
-        # Capture happens at distance <= 1.
-        return max(0, nearest_distance(np.array(cell), evaders) - 1)
+        return max(
+            0,
+            nearest_distance(np.array(cell), evaders) - 1,
+        )
 
     frontier = [(heuristic(start), 0, start, STAY)]
     costs = {start: 0}
@@ -172,10 +177,14 @@ def astar_pursuer(obs: np.ndarray, rng: np.random.Generator) -> int:
             return first_action
 
         for action, move in enumerate(MOVES):
+
             if action == STAY:
                 continue
 
-            next_cell = (cell[0] + move[0], cell[1] + move[1])
+            next_cell = (
+                cell[0] + int(move[0]),
+                cell[1] + int(move[1]),
+            )
 
             if not is_free(obs, *next_cell):
                 continue
@@ -185,7 +194,12 @@ def astar_pursuer(obs: np.ndarray, rng: np.random.Generator) -> int:
             if new_cost < costs.get(next_cell, float("inf")):
                 costs[next_cell] = new_cost
 
-                first = action if cell == start else first_action
+                first = (
+                    action
+                    if cell == start
+                    else first_action
+                )
+
                 priority = new_cost + heuristic(next_cell)
 
                 heapq.heappush(
@@ -199,6 +213,7 @@ def astar_pursuer(obs: np.ndarray, rng: np.random.Generator) -> int:
 EVADER_STRATEGIES: dict[str, Strategy] = {
     "random": random_strategy,
     "greedy": greedy_evader,
+    "count": count_based_evader,
 }
 
 PURSUER_STRATEGIES: dict[str, Strategy] = {
