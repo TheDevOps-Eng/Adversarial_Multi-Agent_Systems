@@ -5,10 +5,8 @@ import numpy as np
 
 EVADER, PURSUER = 0, 1
 
-# Observation channels
 WALLS, TEAMMATES, OPPONENTS, VISITS = range(4)
 
-# Available actions
 STAY, UP, DOWN, LEFT, RIGHT = range(5)
 
 MOVES = np.array([
@@ -41,7 +39,7 @@ class Arena:
     def __init__(
         self,
         n_evaders: int = 1,
-        n_pursuers: int = 3,
+        n_pursuers: int = 2,
         seed: int | None = None,
     ):
         self.walls = np.array([
@@ -66,13 +64,11 @@ class Arena:
             )
         ]
 
-        # Count actual visits to every grid cell by evaders.
         self.visit_counts = np.zeros(
             self.walls.shape,
             dtype=np.int64,
         )
 
-        # Count initial evader positions.
         for position in self.evaders:
             r, c = position
             self.visit_counts[r, c] += 1
@@ -105,7 +101,6 @@ class Arena:
 
         size = 2 * radius + 1
 
-        # Four channels: walls, teammates, opponents, visit counts.
         obs = np.zeros(
             (4, size, size),
             dtype=np.int64,
@@ -113,7 +108,6 @@ class Arena:
 
         r, c = self.positions[agent]
 
-        # Wall information.
         padded_walls = np.pad(
             self.walls,
             radius,
@@ -125,7 +119,6 @@ class Arena:
             c:c + size,
         ]
 
-        # Visit-count information.
         padded_visits = np.pad(
             self.visit_counts,
             radius,
@@ -137,7 +130,6 @@ class Arena:
             c:c + size,
         ]
 
-        # Other agents' positions.
         for j, pos in enumerate(self.positions):
 
             dr, dc = pos - self.positions[agent]
@@ -169,20 +161,15 @@ class Arena:
 
     def step(self, actions: list[int]) -> None:
 
-        # Save positions before movement.
         old = self.positions.copy()
 
-        # Calculate proposed positions.
         new = old + MOVES[actions]
 
-        # Prevent movement into walls or outside the grid.
         for i in range(self.n_agents):
 
             if not self.is_free(*new[i]):
                 new[i] = old[i]
 
-        # Prevent agents from occupying the same cell
-        # and prevent agents from swapping positions.
         changed = True
 
         while changed:
@@ -208,11 +195,8 @@ class Arena:
                             new[k] = old[k]
                             changed = True
 
-        # Apply the final legal positions.
         self.positions = new
 
-        # Count actual evader positions after movement.
-        # Blocked moves are counted at the position actually occupied.
         for position in self.evaders:
 
             r, c = position
