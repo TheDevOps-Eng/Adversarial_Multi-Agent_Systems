@@ -114,7 +114,6 @@ def train(args):
             int(rng.integers(0, 2**31 - 1))
         )
 
-        # Randomly select an evader strategy for each episode.
         evader_name = str(rng.choice(evader_names))
         evader_policy = EVADER_STRATEGIES[evader_name]
 
@@ -353,7 +352,7 @@ def main():
     parser.add_argument("--radius", type=int, default=6)
 
     parser.add_argument("--evaders", type=int, default=1)
-    parser.add_argument("--pursuers", type=int, default=3)
+    parser.add_argument("--pursuers", type=int, default=2)
 
     parser.add_argument(
         "--evader-mix",
