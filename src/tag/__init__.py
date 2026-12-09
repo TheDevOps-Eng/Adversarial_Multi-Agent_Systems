@@ -15,7 +15,7 @@ def main() -> None:
     )
 
     parser.add_argument("-ne", "--evaders", type=int, default=1)
-    parser.add_argument("-np", "--pursuers", type=int, default=3)
+    parser.add_argument("-np", "--pursuers", type=int, default=2)
 
     parser.add_argument(
         "-e",
@@ -35,7 +35,6 @@ def main() -> None:
     parser.add_argument("-f", "--fps", type=int, default=8)
     parser.add_argument("-r", "--radius", type=int)
 
-    # Count-based exploration parameter.
     parser.add_argument(
         "--beta",
         type=float,
@@ -51,14 +50,12 @@ def main() -> None:
     if args.evaders < 1 or args.pursuers < 1:
         parser.error("The game needs at least one evader and one pursuer")
 
-    # Create the game environment.
     arena = Arena(
         args.evaders,
         args.pursuers,
         args.seed,
     )
 
-    # Select evader strategy.
     if args.evader == "count":
         evader_strategy = partial(
             EVADER_STRATEGIES["count"],
@@ -67,7 +64,6 @@ def main() -> None:
     else:
         evader_strategy = EVADER_STRATEGIES[args.evader]
 
-    # Select pursuer strategy.
     pursuer_strategy = PURSUER_STRATEGIES[args.pursuer]
 
     strategies = {
@@ -75,7 +71,6 @@ def main() -> None:
         PURSUER: pursuer_strategy,
     }
 
-    # Initialise Pygame.
     pygame.init()
 
     h, w = arena.walls.shape
@@ -109,7 +104,6 @@ def main() -> None:
 
             arena.step(actions)
 
-        # Render the current game state.
         draw(screen, arena, args.radius)
 
         label = f"{args.evader} vs {args.pursuer}"
